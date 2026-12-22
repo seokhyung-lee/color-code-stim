@@ -229,6 +229,7 @@ class ConcatMatchingDecoder(BaseDecoder):
             detector_outcomes_left = detector_outcomes
             error_preds_stage1_left = error_preds_stage1_all
 
+        need_errors = full_output or check_validity
         # Stage 2 decoding
         if verbose:
             print("Second-round decoding:")
@@ -275,10 +276,13 @@ class ConcatMatchingDecoder(BaseDecoder):
                             custom_dem_data,
                         )
 
-                    # Map errors back to original DEM ordering
-                    error_preds_new = self.dem_manager.dems_decomposed[
-                        c
-                    ].map_errors_to_org_dem(error_preds_new, stage=2)
+                    # BP can reorder the stage 2 columns differently for each shot.
+                    if "_stage2_maps" in kwargs:
+                        error_preds_new = error_preds_new @ kwargs["_stage2_maps"][c]
+                    else:
+                        error_preds_new = self.dem_manager.dems_decomposed[
+                            c
+                        ].map_errors_to_org_dem(error_preds_new, stage=2)
 
                     error_preds[i, i_c, :, :] = error_preds_new
                     weights[i, i_c, :] = weights_new
@@ -339,9 +343,9 @@ class ConcatMatchingDecoder(BaseDecoder):
             obs_preds_final = self.decode(
                 detector_outcomes_left,
                 colors=colors,
-                full_output=full_output,
+                full_output=need_errors,
             )
-            if full_output:
+            if need_errors:
                 obs_preds_final, extra_outputs = obs_preds_final
             else:
                 extra_outputs = {}
@@ -349,8 +353,11 @@ class ConcatMatchingDecoder(BaseDecoder):
             if obs_preds_final.ndim == 1:
                 obs_preds_final = obs_preds_final[:, np.newaxis]
 
-            if full_output:
+            # Restore the partial correction even if every shot failed predecoding.
+            obs_preds_final ^= obs_partial_corr
+            if need_errors:
                 error_preds_final = extra_outputs["error_preds"]
+                error_preds_final ^= predecoding_error_preds_failed.astype(bool)
                 best_colors = extra_outputs["best_colors"]
                 weights_final = extra_outputs["weights"]
                 logical_gaps = extra_outputs["logical_gaps"]
@@ -369,28 +376,23 @@ class ConcatMatchingDecoder(BaseDecoder):
                 print("Merging predecoding & second-round decoding outcomes")
 
             full_obs_preds_final = predecoding_obs_preds.copy()
-            if full_output:
+            if need_errors:
                 full_best_colors = np.full(detector_outcomes.shape[0], "P")
                 full_weights_final = predecoding_weights.copy()
-                full_logical_gaps = np.full(detector_outcomes.shape[0], -1)
+                full_logical_gaps = np.full(detector_outcomes.shape[0], -1.0)
                 full_error_preds_final = predecoding_error_preds.copy()
 
             if detector_outcomes_left.shape[0] > 0:
-                if partial_correction_by_predecoding:
-                    obs_preds_final ^= obs_partial_corr
-                    if full_output:
-                        error_preds_final ^= predecoding_error_preds_failed.astype(bool)
-
                 full_obs_preds_final[predecoding_failure, :] = obs_preds_final
 
-                if full_output:
+                if need_errors:
                     full_best_colors[predecoding_failure] = best_colors
                     full_weights_final[predecoding_failure] = weights_final
                     full_logical_gaps[predecoding_failure] = logical_gaps
                     full_error_preds_final[predecoding_failure, :] = error_preds_final
 
             obs_preds_final = full_obs_preds_final
-            if full_output:
+            if need_errors:
                 best_colors = full_best_colors
                 weights_final = full_weights_final
                 logical_gaps = full_logical_gaps
@@ -401,7 +403,17 @@ class ConcatMatchingDecoder(BaseDecoder):
             det_preds = (
                 error_preds_final.astype("uint8") @ self.dem_manager.H.T % 2
             ).astype(bool)
-            validity = np.all(det_preds == detector_outcomes, axis=1)
+            # Comparative decoding overwrites the final class bits before matching.
+            n_phys = det_preds.shape[1] - (
+                self.num_obs if self.comparative_decoding else 0
+            )
+            obs_check = (
+                error_preds_final.astype("uint8") @ self.dem_manager.obs_matrix.T % 2
+            )
+            validity = np.all(
+                det_preds[:, :n_phys] == detector_outcomes[:, :n_phys], axis=1
+            )
+            validity &= np.all(obs_check == obs_preds_final, axis=1)
             if verbose:
                 if np.all(validity):
                     print("All predictions are valid")
