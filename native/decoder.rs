@@ -178,7 +178,7 @@ impl Decoder {
         Ok(())
     }
 
-    fn erasure(&self, opts: &Options, det: &[u8], work: &mut Scratch) -> bool {
+    fn erasure(&self, opts: &Options, det: &[u8], work: &mut Scratch, contiguous: bool) -> bool {
         let mut success = false;
         work.pre.weight = f64::INFINITY;
         for (k, class) in opts.classes.iter().enumerate() {
@@ -204,7 +204,13 @@ impl Decoder {
             self.parity(&work.intersection, &mut work.syndrome, &mut work.logical);
             // Keep the original erasure acceptance rule including the class bits.
             let valid = work.syndrome == det && &work.logical == class;
-            let weight: f64 = work.intersection.iter().map(|&i| self.odds[i]).sum();
+            // The sparse-to-dense reference is column-major. Only a single
+            // row has a contiguous reduction axis (BP invokes one row at a time).
+            let weight = if contiguous {
+                erasure_weight(&self.odds, &work.intersection, 0, self.odds.len())
+            } else {
+                work.intersection.iter().map(|&i| self.odds[i]).sum()
+            };
             if (valid && !success) || (valid == success && (k == 0 || weight < work.pre.weight)) {
                 work.pre.ids.clone_from(&work.intersection);
                 work.pre.weight = weight;
@@ -343,7 +349,8 @@ impl Decoder {
                 }
             }
             self.first(opts, det, &mut work, &mut dynamic)?;
-            let success = opts.erasure && self.erasure(opts, det, &mut work);
+            let success =
+                opts.erasure && self.erasure(opts, det, &mut work, bp.is_some() || shots == 1);
             if opts.erasure && opts.detailed {
                 out.successes.push(u8::from(success));
                 out.pre_obs.extend_from_slice(&opts.classes[work.pre.class]);
@@ -406,5 +413,48 @@ impl Decoder {
             }
         }
         Ok(out)
+    }
+}
+
+// The reference sums a dense float64 row with zeros at unselected positions.
+// Follow its pairwise partitions and eight accumulation lanes, skipping empty
+// subtrees. A one-ulp change can break a tie between two erasure candidates.
+fn erasure_weight(odds: &[f64], selected: &[usize], start: usize, len: usize) -> f64 {
+    if selected.len() <= 2 || len < 8 {
+        return selected.iter().map(|&i| odds[i]).sum();
+    }
+    if len > 128 {
+        let left = (len / 2) & !7;
+        let mid = selected.partition_point(|&i| i < start + left);
+        return erasure_weight(odds, &selected[..mid], start, left)
+            + erasure_weight(odds, &selected[mid..], start + left, len - left);
+    }
+    let mut lanes = [0.0; 8];
+    let limit = start + (len & !7);
+    let split = selected.partition_point(|&i| i < limit);
+    for &i in &selected[..split] {
+        lanes[(i - start) % 8] += odds[i];
+    }
+    let [a, b, c, d, e, f, g, h] = lanes;
+    let total = ((a + b) + (c + d)) + ((e + f) + (g + h));
+    selected[split..].iter().fold(total, |w, &i| w + odds[i])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::erasure_weight;
+
+    #[test]
+    fn erasure_sum_keeps_zero_positions_in_the_reduction_order() {
+        let mut weights = vec![0.0; 855];
+        let ids = [280, 391, 473, 479];
+        weights[280] = 1.0;
+        weights[391] = 1.0;
+        weights[473] = f64::EPSILON;
+        weights[479] = f64::EPSILON;
+        assert_eq!(
+            erasure_weight(&weights, &ids, 0, weights.len()),
+            2.0 + 2.0 * f64::EPSILON
+        );
     }
 }

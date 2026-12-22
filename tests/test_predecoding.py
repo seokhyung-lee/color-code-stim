@@ -63,3 +63,22 @@ def test_partial_correction_is_independent_of_other_shots() -> None:
         err = info["error_preds"].astype(np.uint8)
         np.testing.assert_array_equal((err @ code.H.T % 2)[:, :-1], sub[:, :-1])
         np.testing.assert_array_equal((err @ code.obs_matrix.T % 2).ravel(), pred)
+
+
+def test_erasure_weight_matches_numpy_reduction_order() -> None:
+    """Compare the same successful shot in contiguous and strided reductions."""
+    code = ColorCode(
+        d=3,
+        rounds=10,
+        noise_model=NoiseModel.uniform_circuit_noise(0.003),
+        comparative_decoding=True,
+    )
+    det = np.zeros((2, code.circuit.num_detectors), dtype=bool)
+    det[0, [19, 26, 33, 35, 36, 38]] = True
+    for batch in (det[:1], det):
+        _, info = code.decode(batch, erasure_matcher_predecoding=True, full_output=True)
+        assert info["erasure_matcher_success"].all()
+        selected = info["error_preds"].astype(bool)
+        llr = np.log((1 - code.probs_xz) / code.probs_xz)
+        expected = np.asfortranarray(np.where(selected, llr, 0.0)).sum(axis=1)
+        np.testing.assert_array_equal(info["weights"], expected)
