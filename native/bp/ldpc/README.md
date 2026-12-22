@@ -1,0 +1,5 @@
+# ldpc 2.4.1
+
+The four headers in this directory are the transitive dependencies of `src_cpp/bp.hpp` from [qec-codes/ldpc at d342996](https://github.com/qec-codes/ldpc/tree/d3429964cd4ffe1abfc041c6ec8b8425cb174f40/src_cpp), distributed under the accompanying MIT [license](LICENSE). The original `bp.hpp`, `gf2sparse.hpp`, `sparse_matrix_base.hpp` and license were byte-for-byte checked against the [2.4.1 source distribution](https://pypi.org/project/ldpc/2.4.1/#files) (SHA-256 `729376026af4e46e550c333152f073dcf42224589380d309f38923e00736ceba`). That archive omits `rng.hpp`, so the pinned repository supplies it.
+
+Trailing whitespace was removed from the two locally patched files. In `sparse_matrix_base.hpp`, clearing the outer vector already destroys the blocks, so the destructor no longer copies and allocates each block during cleanup. In `bp.hpp`, the relative serial schedule orders NaN LLRs last to preserve the strict weak ordering required by `std::sort` when conflicting messages produce NaNs. The original comparison is unchanged for ordered values.

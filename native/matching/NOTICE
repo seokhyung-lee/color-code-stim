@@ -1,0 +1,19 @@
+PyMatching v2.4.0, copyright 2022 PyMatching Contributors
+https://github.com/oscarhiggott/PyMatching/tree/6f63b2b9474ba0fa7e511fe52bffdce858a06984
+Distributed under Apache License 2.0. See LICENSE-PyMatching.
+
+Stim, copyright 2021 Google LLC
+https://github.com/quantumlib/Stim/tree/1320ad7eac7de34d2e9c70daa44fbc6d84174450
+Distributed under Apache License 2.0. See LICENSE-Stim.
+
+solver.tar.gz contains the PyMatching sparse-blossom sources and the Stim
+detector error model sources needed by its drivers. PyMatching's CMakeLists.txt
+pins this Stim commit. The archive preserves upstream files verbatim except
+for stim/circuit/dem_helpers.cc, which contains two functions extracted from
+Stim's circuit.cc and circuit_instruction.cc with their copyright notices.
+The local stim.h limits the umbrella include to the detector error model API.
+
+To reproduce the archive, unpack both commits into separate directories and
+run python3 native/matching/vendor.py <PyMatching-root> <Stim-root>. Compare
+the printed SHA-256 with native/matching/build.rs. The build itself verifies
+the bundled archive and uses tar and a C++20 compiler without fetching sources.

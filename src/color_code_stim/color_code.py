@@ -878,7 +878,7 @@ class ColorCode:
                 dem = remove_obs_from_dem(self.dem_xz)
             else:
                 dem = self.dem_xz
-            H, p = dem_to_parity_check(dem)
+            H, _, p = dem_to_parity_check(dem)
             self._bp_inputs["H"] = H
             self._bp_inputs["p"] = p
 

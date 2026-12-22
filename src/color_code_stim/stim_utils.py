@@ -337,6 +337,9 @@ def separate_depolarizing_errors(circuit: stim.Circuit) -> stim.Circuit:
     for instruction in circuit:
         if isinstance(instruction, stim.CircuitInstruction):
             name = instruction.name
+            if name not in ("DEPOLARIZE1", "DEPOLARIZE2"):
+                new_circuit.append(instruction)
+                continue
             targets = instruction.targets_copy()
             args = instruction.gate_args_copy()
 
@@ -364,14 +367,20 @@ def separate_depolarizing_errors(circuit: stim.Circuit) -> stim.Circuit:
                     pxz = 2.0 * q1 * (1.0 - q1)
 
                 if pxz > 1e-15:  # Add errors only if probability is non-negligible
+                    # Parse a whole noise instruction at once. Round-trip the exact
+                    # binary64 probabilities and preserve gate order for DEM ties.
+                    gates = []
+                    probability = repr(pxz)
                     for target in targets:
                         if not target.is_qubit_target:
                             raise ValueError(
                                 f"DEPOLARIZE1 target must be a qubit target. Found {target} in instruction: {instruction}"
                             )
                         q = target.value
-                        new_circuit.append("X_ERROR", [q], pxz)
-                        new_circuit.append("Z_ERROR", [q], pxz)
+                        gates.append(
+                            f"X_ERROR({probability}) {q}\nZ_ERROR({probability}) {q}"
+                        )
+                    new_circuit.append_from_stim_program_text("\n".join(gates))
 
             elif name == "DEPOLARIZE2":
                 if len(args) != 1:
@@ -407,36 +416,21 @@ def separate_depolarizing_errors(circuit: stim.Circuit) -> stim.Circuit:
                             f"DEPOLARIZE2 requires an even number of targets. Found {len(targets)} in instruction: {instruction}"
                         )
 
+                    gates = []
+                    probability = repr(p_component)
                     for i in range(0, len(targets), 2):
-                        t_a = targets[i]
-                        t_b = targets[i + 1]
+                        t_a, t_b = targets[i : i + 2]
                         if not t_a.is_qubit_target or not t_b.is_qubit_target:
                             raise ValueError(
                                 f"DEPOLARIZE2 targets must be qubit targets. Found {t_a}, {t_b} in instruction: {instruction}"
                             )
-                        qA = t_a.value
-                        qB = t_b.value
-
-                        # Single qubit X/Z errors
-                        new_circuit.append("X_ERROR", [qA], p_component)
-                        new_circuit.append("Z_ERROR", [qA], p_component)
-                        new_circuit.append("X_ERROR", [qB], p_component)
-                        new_circuit.append("Z_ERROR", [qB], p_component)
-
-                        # Two qubit X/Z errors
-                        new_circuit.append(
-                            "CORRELATED_ERROR",
-                            [stim.target_x(qA), stim.target_x(qB)],
-                            p_component,
+                        a, b = t_a.value, t_b.value
+                        gates.append(
+                            f"X_ERROR({probability}) {a}\nZ_ERROR({probability}) {a}\n"
+                            f"X_ERROR({probability}) {b}\nZ_ERROR({probability}) {b}\n"
+                            f"E({probability}) X{a} X{b}\nE({probability}) Z{a} Z{b}"
                         )
-                        new_circuit.append(
-                            "CORRELATED_ERROR",
-                            [stim.target_z(qA), stim.target_z(qB)],
-                            p_component,
-                        )
-            else:
-                # Copy other instructions directly
-                new_circuit.append(instruction)
+                    new_circuit.append_from_stim_program_text("\n".join(gates))
 
         elif isinstance(instruction, stim.CircuitRepeatBlock):
             # Recursively process the body of the repeat block

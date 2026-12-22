@@ -83,6 +83,7 @@ class DemDecomp:
         _, _, org_prob = dem_to_parity_check(org_dem)
         dem1, _ = dem1_sym.to_dem(org_prob)
         dem2, inds_dem2 = dem2_sym.to_dem(org_prob, sort=True)
+        self.stage2_order = inds_dem2
         self._dems = dem1, dem2
         self.org_prob = org_prob
 

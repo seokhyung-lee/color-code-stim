@@ -9,7 +9,6 @@ from color_code_stim import ColorCode, NoiseModel
 @pytest.mark.parametrize("comparative", [False, True])
 def test_bp_recovers_physical_syndromes(comparative: bool) -> None:
     """Check shot-dependent permutations without changing the shared DEM."""
-    pytest.importorskip("ldpc")
     code = ColorCode(
         d=3,
         rounds=10,

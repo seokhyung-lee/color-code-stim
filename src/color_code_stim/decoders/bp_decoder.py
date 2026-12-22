@@ -2,13 +2,14 @@
 Belief Propagation Decoder for Color Code
 
 This module implements belief propagation decoding for color codes using the
-optional ldpc library. It provides an alternative decoding strategy that can
+native ldpc solver. It provides an alternative decoding strategy that can
 be used independently or as pre-decoding for the concatenated matching decoder.
 """
 
-from typing import Dict, Optional, Tuple, Union
+from typing import Dict, Tuple, Union
 import numpy as np
 
+from .. import _native
 from .base import BaseDecoder
 from ..dem_utils.dem_manager import DemManager
 from ..stim_utils import dem_to_parity_check, remove_obs_from_dem
@@ -19,7 +20,7 @@ class BPDecoder(BaseDecoder):
     Belief propagation decoder for color codes.
 
     This decoder uses the LDPC belief propagation algorithm to decode detector
-    outcomes. It requires the optional 'ldpc' package and provides an alternative
+    outcomes. It uses the native ldpc solver and provides an alternative
     to the concatenated matching decoder, particularly useful for pre-decoding
     in hybrid strategies.
 
@@ -28,7 +29,6 @@ class BPDecoder(BaseDecoder):
     - Support for both 1D and 2D detector outcome arrays
     - Optional DEM observable removal for comparative decoding
     - Returns predictions, log-likelihood ratios, and convergence information
-    - Graceful handling of missing ldpc dependency
 
     Attributes
     ----------
@@ -58,7 +58,7 @@ class BPDecoder(BaseDecoder):
         self.dem_manager = dem_manager
         self.comparative_decoding = dem_manager.comparative_decoding
         self.cache_inputs = cache_inputs
-        self._cached_inputs: Optional[Dict[str, np.ndarray]] = None
+        self._cached_inputs: dict | None = None
 
     def supports_comparative_decoding(self) -> bool:
         """Return True - this decoder can work with comparative decoding."""
@@ -98,73 +98,64 @@ class BPDecoder(BaseDecoder):
 
         Raises
         ------
-        ImportError
-            If the 'ldpc' package is not installed.
         ValueError
-            If detector_outcomes has invalid dimensions (not 1D or 2D).
+            If detector_outcomes has invalid dimensions.
         """
-        try:
-            from ldpc import BpDecoder
-        except ImportError:
-            raise ImportError(
-                "The 'ldpc' package is required for belief propagation decoding. "
-                "Please install it using: pip install ldpc"
-            )
-
-        # Get or compute parity check matrix and probabilities
-        if self.cache_inputs and self._cached_inputs is not None:
-            H = self._cached_inputs["H"]
-            p = self._cached_inputs["p"]
-        else:
-            H, p = self._prepare_bp_inputs()
-            if self.cache_inputs:
-                self._cached_inputs = {"H": H, "p": p}
-
-        detector_outcomes = np.asarray(detector_outcomes)
-
-        # Filter detector outcomes to match the DEM dimensions when observables are removed
-        if self.comparative_decoding:
-            expected_detectors = H.shape[0]
-            if detector_outcomes.shape[-1] != expected_detectors:
-                # Truncate to match the number of detectors in the filtered DEM
-                detector_outcomes = detector_outcomes[..., :expected_detectors]
-
-        # Filter kwargs to only include valid BpDecoder parameters
-        bp_kwargs = {
-            k: v
-            for k, v in kwargs.items()
-            if k in ["bp_method", "schedule", "ms_scaling_factor", "bp_method_type"]
-        }
-
-        if detector_outcomes.ndim == 1:
-            # Single sample decoding
-            bpd = BpDecoder(H, error_channel=p, max_iter=max_iter, **bp_kwargs)
-            pred = bpd.decode(detector_outcomes)
-            llrs = bpd.log_prob_ratios
-            converge = bpd.converge
-
-        elif detector_outcomes.ndim == 2:
-            # Multi-sample decoding
-            pred = []
-            llrs = []
-            converge = []
-
-            for det_sng in detector_outcomes:
-                bpd = BpDecoder(H, error_channel=p, max_iter=max_iter, **bp_kwargs)
-                pred.append(bpd.decode(det_sng))
-                llrs.append(bpd.log_prob_ratios)
-                converge.append(bpd.converge)
-
-            pred = np.stack(pred, axis=0)
-            llrs = np.stack(llrs, axis=0)
-            converge = np.stack(converge, axis=0)
-
-        else:
+        channel, options = self._parameters(max_iter, **kwargs)
+        n, _, p = channel
+        det = np.asarray(detector_outcomes)
+        if det.ndim not in (1, 2):
             raise ValueError(
-                f"detector_outcomes must be 1D or 2D, got shape {detector_outcomes.shape}"
+                f"detector_outcomes must be 1D or 2D, got shape {det.shape}"
             )
+        if self.comparative_decoding:
+            det = det[..., :n]
+        if det.shape[-1] != n:
+            raise ValueError(f"Each shot must have {n} BP checks")
+        out = _native.bp_batch(det.astype(bool, copy=False).tobytes(), channel, options)
+        shape = (*det.shape[:-1], len(p))
+        pred = out["errors"].reshape(shape).astype(det.dtype, copy=False)
+        llrs = out["llrs"].reshape(shape)
+        converged = out["converged"].view(bool)
+        return pred, llrs, bool(converged[0]) if det.ndim == 1 else converged
 
-        return pred, llrs, converge
+    def _parameters(self, max_iter: int = 10, **kwargs) -> tuple[tuple, tuple]:
+        """Pack the physical parity checks and BP parameters once per batch.
+
+        Parameters
+        ----------
+        max_iter : int
+            Maximum BP iteration count.
+        **kwargs
+            Optional BP method, schedule and scaling factor.
+
+        Returns
+        -------
+        tuple
+            Channel and solver options for the native solver.
+        """
+        if "bp_method_type" in kwargs:
+            raise ValueError(
+                "Unknown parameter 'bp_method_type' passed to the BpDecoder constructor."
+            )
+        if self.cache_inputs and self._cached_inputs is not None:
+            channel = self._cached_inputs["channel"]
+        else:
+            h, p = self._prepare_bp_inputs()
+            csr = h.tocsr()
+            channel = (
+                h.shape[0],
+                (csr.indptr.tolist(), csr.indices.tolist()),
+                p.tolist(),
+            )
+            if self.cache_inputs:
+                self._cached_inputs = {"H": h, "p": p, "channel": channel}
+        return channel, (
+            max_iter,
+            kwargs.get("bp_method", "product_sum"),
+            kwargs.get("schedule", "parallel"),
+            kwargs.get("ms_scaling_factor", 1.0),
+        )
 
     def _prepare_bp_inputs(self) -> Tuple[np.ndarray, np.ndarray]:
         """

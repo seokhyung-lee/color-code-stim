@@ -8,13 +8,11 @@ logic from ColorCode into a dedicated decoder class for better modularity.
 
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
-from scipy.sparse import csr_matrix
 
 from .base import BaseDecoder
 from .bp_decoder import BPDecoder
 from .concat_matching_decoder import ConcatMatchingDecoder
 from ..dem_utils.dem_manager import DemManager
-from ..stim_utils import dem_to_parity_check, remove_obs_from_dem
 
 
 class BeliefConcatMatchingDecoder(BaseDecoder):
@@ -144,176 +142,24 @@ class BeliefConcatMatchingDecoder(BaseDecoder):
             If full_output is False: predicted observables as bool array.
             If full_output is True: tuple of (predictions, extra_outputs_dict).
         """
-        if bp_prms is None:
-            bp_prms = {}
-
-        # Ensure detector_outcomes is 2D for batch processing
-        detector_outcomes = np.asarray(detector_outcomes, dtype=bool)
-        original_shape_1d = detector_outcomes.ndim == 1
-        if original_shape_1d:
-            detector_outcomes = detector_outcomes.reshape(1, -1)
-
-        # Process color selection
-        if colors == "all":
-            colors = ["r", "g", "b"]
-        elif colors in ["r", "g", "b"]:
-            colors = [colors]
-
-        if verbose:
-            print("Running BP pre-decoding...")
-
-        # Step 1: Run BP pre-decoding to get log-likelihood ratios
-        _, llrs, _ = self.bp_decoder.decode(detector_outcomes, **bp_prms)
-
-        # Step 2: Convert LLRs to probabilities with numerical stability
-        bp_probs = 1 / (1 + np.exp(llrs))
-        eps = 1e-14
-        bp_probs = bp_probs.clip(eps, 1 - eps)
-
-        # Update BP inputs cache (for compatibility with existing code)
-        self._update_bp_inputs_cache()
-
-        # Step 3: Process each sample with updated DEM probabilities
-        results = []
-        extra_outputs_list = []
-
-        for i, det_outcomes_single in enumerate(detector_outcomes):
-            if verbose:
-                print(
-                    f"Processing sample {i + 1}/{len(detector_outcomes)} with updated DEMs..."
-                )
-
-            # Step 4: Create updated DEMs using BP probabilities
-            updated_dems, stage2_maps = self._create_updated_dems(
-                colors, bp_probs[i] if bp_probs.ndim > 1 else bp_probs
-            )
-
-            # Step 5: Run concatenated matching with updated DEMs
-            sample_result = self._decode_with_updated_dems(
-                det_outcomes_single.reshape(1, -1),
-                updated_dems,
-                _stage2_maps=stage2_maps,
-                colors=colors,
-                logical_value=logical_value,
-                erasure_matcher_predecoding=erasure_matcher_predecoding,
-                partial_correction_by_predecoding=partial_correction_by_predecoding,
-                full_output=full_output,
-                check_validity=check_validity,
-                verbose=verbose,
-            )
-
-            if full_output:
-                obs_pred, extra_output = sample_result
-                results.append(obs_pred)
-                extra_outputs_list.append(extra_output)
-            else:
-                results.append(sample_result)
-
-        # Step 6: Aggregate results
-        final_results = np.concatenate(results, axis=0)
-
-        if original_shape_1d and final_results.ndim > 1 and final_results.shape[0] == 1:
-            final_results = final_results.ravel()
-
-        if full_output:
-            # Aggregate extra outputs
-            aggregated_extra = {}
-            for key in extra_outputs_list[0].keys():
-                try:
-                    aggregated_extra[key] = np.concatenate(
-                        [eo[key] for eo in extra_outputs_list], axis=0
-                    )
-                except (ValueError, np.AxisError):
-                    # Handle cases where concatenation fails (e.g., different shapes)
-                    aggregated_extra[key] = [eo[key] for eo in extra_outputs_list]
-
-            return final_results, aggregated_extra
-        else:
-            return final_results
-
-    def _update_bp_inputs_cache(self):
-        """Update BP inputs cache for compatibility with existing code."""
-        if not self._bp_inputs:
-            if self.comparative_decoding:
-                dem = remove_obs_from_dem(self.dem_manager.dem_xz)
-            else:
-                dem = self.dem_manager.dem_xz
-            H, _, p = dem_to_parity_check(dem)
-            self._bp_inputs["H"] = H
-            self._bp_inputs["p"] = p
-
-    def _create_updated_dems(
-        self, colors: List[str], bp_probs: np.ndarray
-    ) -> tuple[dict[str, tuple[tuple, tuple]], dict[str, csr_matrix]]:
-        """
-        Create updated DEM matrices and probabilities using BP probabilities for each color.
-
-        Parameters
-        ----------
-        colors : list of str
-            Colors to create updated DEMs for
-        bp_probs : np.ndarray
-            BP probabilities to use for DEM updates
-
-        Returns
-        -------
-        dict
-            Dictionary mapping color to ((H1, p1), (H2, p2)) tuples where:
-            - H1, H2 are parity check matrices for stages 1 and 2
-            - p1, p2 are probability arrays for stages 1 and 2
-        dict
-            Maps from the reordered stage 2 columns to the original errors.
-        """
-        stage2_maps = {}
-        updated_dem_data = {}
-
-        for c in colors:
-            dem1_sym, dem2_sym = self.dem_manager.dems_decomposed[c].dems_symbolic
-
-            # Create updated DEMs using BP probabilities
-            dem1, _ = dem1_sym.to_dem(bp_probs)
-            dem2, order = dem2_sym.to_dem(bp_probs, sort=True)
-            stage2_maps[c] = dem2_sym.error_map_matrix[order, :]
-
-            # Extract parity check matrices and probabilities
-            H1, _, p1 = dem_to_parity_check(dem1)
-            H2, _, p2 = dem_to_parity_check(dem2)
-
-            # Store in the format expected by ConcatMatchingDecoder
-            updated_dem_data[c] = ((H1, p1), (H2, p2))
-
-        return updated_dem_data, stage2_maps
-
-    def _decode_with_updated_dems(
-        self,
-        detector_outcomes: np.ndarray,
-        updated_dem_data: Dict[str, Tuple[Tuple, Tuple]],
-        **kwargs,
-    ) -> Union[np.ndarray, Tuple[np.ndarray, dict]]:
-        """
-        Run concatenated matching decoding with updated DEM data.
-
-        This method passes custom DEM matrices and probabilities to the
-        ConcatMatchingDecoder, avoiding any modification of shared state.
-
-        Parameters
-        ----------
-        detector_outcomes : np.ndarray
-            Single sample detector outcomes (2D with shape (1, n_detectors))
-        updated_dem_data : dict
-            Dictionary mapping color to ((H1, p1), (H2, p2)) tuples
-        **kwargs
-            Additional arguments to pass to the concatenated decoder
-
-        Returns
-        -------
-        Union[np.ndarray, Tuple[np.ndarray, dict]]
-            Decoding results from concatenated matching decoder
-        """
-        # Pass custom DEM data to the concatenated decoder
-        return self.concat_decoder.decode(
-            detector_outcomes, custom_dem_data=updated_dem_data, **kwargs
+        bp = self.bp_decoder._parameters(**(bp_prms or {}))
+        self._bp_inputs = self.bp_decoder._cached_inputs or {}
+        result = self.concat_decoder.decode(
+            detector_outcomes,
+            colors=colors,
+            logical_value=logical_value,
+            erasure_matcher_predecoding=erasure_matcher_predecoding,
+            partial_correction_by_predecoding=partial_correction_by_predecoding,
+            full_output=full_output,
+            check_validity=check_validity,
+            verbose=verbose,
+            _bp=bp,
         )
+        if np.ndim(detector_outcomes) == 1 and self.num_obs > 1:
+            if full_output:
+                return result[0].ravel(), result[1]
+            return result.ravel()
+        return result
 
     def get_bp_decoder(self) -> BPDecoder:
         """Get access to the internal BP decoder."""

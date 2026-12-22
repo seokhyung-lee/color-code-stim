@@ -14,7 +14,7 @@ It currently supports the following circuit types:
   * `circuit_type="growing"`: Growing operation of a triangular patch from distance `d` to `d2` (both odd).
   * `circuit_type="cult+growing"`: Cultivation on a triangular patch with distance `d` (3 or 5), followed by a growing operation to distance `d2` (odd). The cultivation circuits suggested in [arXiv:2409.17595 by Gidney, Shutty, and Jones](https://arxiv.org/abs/2409.17595) (excluding the grafting process) are used to construct this circuit.
 - **Implementation of the Concatenated Minimum-Weight Perfect Matching (MWPM) Decoder for color codes.** <br>
-The concatenated MWPM decoder is a decoder for color codes that functions by concatenation of two MWPM decoders per color, for a total of six matchings. See [Quantum 9, 1609 (2025)](https://doi.org/10.22331/q-2025-01-27-1609) for more details. The MWPM sub-routines of the decoder are implemented using [PyMatching](https://github.com/oscarhiggott/PyMatching) library.
+The concatenated MWPM decoder is a decoder for color codes that functions by concatenation of two MWPM decoders per color, for a total of six matchings. See [Quantum 9, 1609 (2025)](https://doi.org/10.22331/q-2025-01-27-1609) for more details. Python passes each batch to Rust. Rust builds the two matching graphs per color, combines the candidates, and calls the C++ solvers from [PyMatching 2.4.0](native/matching/NOTICE) and [ldpc 2.4.1](native/bp/ldpc/README.md).
 - **Support of the [superdense syndrome extraction circuit](https://arxiv.org/abs/2312.08813).** <br>
 Set `superdense_circuit=True` when initializing a `ColorCode` instance. By default, it is set to `False` and the space multiplexing circuit is used.
 - **Comparative decoding \& calculation of the logical gap** <br>
@@ -25,6 +25,7 @@ By setting `comparative_decoding=True` (default is `False`) when defining a `Col
 
 ```
 color-code-stim/
+├── native/                       # Rust batch decoder and C++ solver bindings
 ├── src/color_code_stim/          # Main package source
 │   ├── color_code.py             # Core ColorCode class & interface
 │   ├── circuit_builder.py        # Circuit generation
@@ -58,11 +59,19 @@ pip install color-code-stim
 ```
 
 ### For Development (Editable Install)
+
+Building this checkout requires Rust and Cargo, a C++20 compiler, and `tar`. The Python build backend is [maturin](https://www.maturin.rs/project_layout.html). The solver sources are bundled and their Python packages are only needed to run the reference comparisons.
+
 ```bash
 git clone https://github.com/seokhyung-lee/color-code-stim.git
 cd color-code-stim
-pip install -e .
+pip install -e ".[reference]"
+python -m pytest tests
+cargo test --release
 ```
+
+Rebuild after changing Rust or C++ code. To build a wheel and a source distribution locally, run `uv build`. Wheels contain the compiled extension and the cultivation circuit assets. Use platform-specific wheels for distribution. The existing tag workflow builds on one Linux runner and needs a manylinux build or repair step before publishing native wheels.
+
 
 ## Usage
 

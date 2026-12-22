@@ -1,0 +1,27 @@
+[package]
+name = "color-code-stim-native"
+version = "1.1.1"
+edition = "2021"
+rust-version = "1.83"
+publish = false
+description = "Native concatenated matching decoder for color-code-stim"
+repository = "https://github.com/seokhyung-lee/color-code-stim"
+license = "MIT"
+include = ["/native/**", "/build.rs", "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/pyproject.toml"]
+
+[lib]
+name = "_native"
+path = "native/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = "0.29"
+numpy = "0.29"
+
+[build-dependencies]
+cc = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.15,<2"]
+build-backend = "maturin"
 
 [project]
 name = "color-code-stim"
@@ -11,31 +11,46 @@ authors = [
 description = "A small Python module for simulating & decoding 2D color code circuits"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = [
+    "LICENSE",
+    "native/bp/ldpc/LICENSE",
+    "native/matching/LICENSE-*",
+    "native/matching/NOTICE",
+]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
+    "Programming Language :: Rust",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Physics",
 ]
-dynamic = ["dependencies"]
+dependencies = [
+    "numpy>=1.23.5",
+    "scipy>=1.9.3",
+    "matplotlib>=3.7.1",
+    "stim>=1.14.0",
+    "python-igraph>=0.11.3",
+    "statsmodels>=0.14.1",
+    "cairosvg >= 2.8.0",
+    "jupyter",
+    "pytest",
+]
 
-[tool.setuptools.dynamic]
-dependencies = {file = ["requirements.txt"]}
+[project.optional-dependencies]
+reference = ["pymatching==2.4.0", "ldpc==2.4.1"]
 
 [project.urls]
 "Homepage" = "https://github.com/seokhyung-lee/color-code-stim"
 "Bug Tracker" = "https://github.com/seokhyung-lee/color-code-stim/issues"
 
-[tool.setuptools]
-package-dir = {"" = "src"}
-
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-color_code_stim = ["assets/**/*"]
+[tool.maturin]
+python-source = "src"
+module-name = "color_code_stim._native"
+locked = true
+include = [
+    { path = "requirements.txt", format = "sdist" },
+    { path = "tests/**/*.py", format = "sdist" },
+]
 
 [tool.black]
 line-length = 88
@@ -59,4 +74,4 @@ push = false
 [tool.bumpver.file_patterns]
 "pyproject.toml" = [
     'version = "{version}"',
-] 
+]

@@ -7,6 +7,7 @@ DEM-related functionality from the main ColorCode class to improve modularity
 and separation of concerns.
 """
 
+from functools import cached_property
 from typing import Dict, List, Tuple, Any
 import numpy as np
 import stim
@@ -91,8 +92,16 @@ class DemManager:
         # Generate core DEM components
         self.dem_xz, self.H, self.obs_matrix, self.probs_xz = self._generate_dem()
 
-        # Decompose DEMs by color
-        self.dems_decomposed = self._decompose_dems()
+    @cached_property
+    def dems_decomposed(self) -> Dict[COLOR_LABEL, DemDecomp]:
+        """Materialize the inspectable Stim models only when requested.
+
+        Returns
+        -------
+        dict
+            Decompositions in nominal matching column order.
+        """
+        return self._decompose_dems()
 
     def _generate_detector_info(self) -> Dict[str, Any]:
         """
