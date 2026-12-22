@@ -1,17 +1,85 @@
+name: Build and publish distributions
+
 on:
   push:
+    branches: ["**"]
+    paths: [".github/workflows/release.yml"]
     tags: ["v*.*.*"]
 
+permissions:
+  contents: read
+
 jobs:
-  build-publish:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: |
+            3.11
+            3.12
+            3.14
+            3.15
+            3.13
+      - name: Check release version
+        if: github.ref_type == 'tag'
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          assert os.environ["GITHUB_REF_NAME"] == f"v{version}"
+          assert tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"] == version
+          PY
+      - name: Build Linux wheels
+        if: runner.os == 'Linux'
+        uses: PyO3/maturin-action@v1.51.0
+        with:
+          manylinux: '2_28'
+          maturin-version: v1.16.0
+          args: --release --locked --out dist -i python3.11 python3.12 python3.13 python3.14 python3.15
+      - name: Build macOS wheels and source distribution
+        if: runner.os == 'macOS'
+        uses: PyO3/maturin-action@v1.51.0
+        with:
+          maturin-version: v1.16.0
+          args: --release --locked --sdist --out dist -i python3.11 python3.12 python3.13 python3.14 python3.15
+      - name: Load the native extension in each interpreter
+        run: |
+          for minor in 11 12 13 14 15; do
+            python3.$minor -m pip install --no-deps dist/*-cp3$minor-cp3$minor-*.whl
+            python3.$minor - <<'PY'
+          import importlib.util
+          from importlib.metadata import distribution
+          package = distribution("color-code-stim")
+          library, = package.locate_file("color_code_stim").glob("_native*.so")
+          spec = importlib.util.spec_from_file_location("_native", library)
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          assert module.BatchDecoder and module.bp_batch
+          PY
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@v7
         with:
-          python-version: '3.x'
-      - run: pip install build
-      - run: python -m build  # wheel+sdist
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_TOKEN }}
