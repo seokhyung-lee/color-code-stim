@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 252" width="660" height="252" role="img" aria-labelledby="title desc">
+  <title id="title">SDQC 포크에 원본 main을 두 번 병합하는 순서</title>
+  <desc id="desc">먼저 SDQC를 분리한다. Python 수정 후 포크에 첫 병합을 하고 검증한다. 이후 원본에서 Rust 최적화를 마치고 같은 포크에 두 번째 병합을 한다.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#137560"/></marker>
+    <style>text{font-family:"Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-size:16px;fill:#203143;text-anchor:middle} .head{font-size:18px;font-weight:700} .desc{font-size:14px;fill:#496274} .merge{fill:#126a55;font-weight:700;font-size:16px}</style>
+  </defs>
+  <rect width="660" height="252" rx="10" fill="#f7f9fb"/>
+  <text x="150" y="30" class="head">원본 main</text>
+  <text x="510" y="30" class="head">SDQC 포크</text>
+  <path d="M25 44H635" stroke="#d7dfe7"/>
+  <path d="M30 68V196M380 68V196" stroke="#b3c1cf" stroke-width="2"/>
+  <g fill="#315d92"><circle cx="30" cy="68" r="5"/><circle cx="30" cy="125" r="6"/><circle cx="30" cy="196" r="6"/></g>
+  <g fill="#137560"><circle cx="380" cy="68" r="5"/><circle cx="380" cy="125" r="6"/><circle cx="380" cy="196" r="6"/></g>
+  <g fill="none" stroke="#137560" stroke-width="2" marker-end="url(#arrow)"><path d="M248 125H368"/><path d="M248 196H368"/></g>
+  <text x="145" y="74">범용 디코더</text><text x="510" y="74">sdqc 이력 분리</text>
+  <text x="145" y="131" class="head">Python 오류 수정</text><text x="307" y="113" class="merge">1차 병합</text>
+  <text x="510" y="131" class="head">SDQC 회로 검증</text><text x="510" y="152" class="desc">동일 샷 비교용 Python 결과 저장</text>
+  <text x="145" y="202" class="head">Rust 최적화</text><text x="145" y="223" class="desc">수정한 Python과 비교</text>
+  <text x="307" y="184" class="merge">2차 병합</text>
+  <text x="510" y="202" class="head">SDQC에서 Rust 검증</text><text x="510" y="223" class="desc">1차 병합과 같은 샷으로 비교</text>
+</svg>

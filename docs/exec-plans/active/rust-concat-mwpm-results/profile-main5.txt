@@ -1,0 +1,24 @@
+PROFILE basic 16384 dem 23497834 prepare 896333
+RUST setup 2695583 bp 0 reweight 0 first 97910145 erasure 251901 second 146951831 total 248927750
+TOTAL basic 249531250
+PROFILE comp 16384 dem 23498000 prepare 1142000
+RUST setup 1599667 bp 0 reweight 0 first 238260408 erasure 252089 second 636540612 total 877658334
+TOTAL comp 878161083
+PROFILE comp-era 16384 dem 24030042 prepare 1117875
+RUST setup 1734625 bp 0 reweight 0 first 234030239 erasure 28068985 second 622900833 total 887709917
+TOTAL comp-era 888162792
+PROFILE comp-era-partial 16384 dem 23954625 prepare 1008542
+RUST setup 1599375 bp 0 reweight 0 first 344345106 erasure 28089775 second 543969241 total 919624583
+TOTAL comp-era-partial 919902125
+PROFILE bp 64 dem 23348458 prepare 999292
+RUST setup 0 bp 12990960 reweight 177034289 first 315414 erasure 1002 second 405376 total 190760750
+TOTAL bp 194566583
+PROFILE comp-bp 64 dem 23388583 prepare 840167
+RUST setup 0 bp 12893338 reweight 112365581 first 712632 erasure 955 second 2329707 total 128310667
+TOTAL comp-bp 133375875
+PROFILE comp-bp-era 64 dem 23534625 prepare 861333
+RUST setup 42 bp 13008667 reweight 113580043 first 728583 erasure 134832 second 2264374 total 129724875
+TOTAL comp-bp-era 134927750
+PROFILE comp-bp-era-partial 64 dem 23714417 prepare 836750
+RUST setup 1589500 bp 12954294 reweight 38235876 first 1392542 erasure 140246 second 2492453 total 56818666
+TOTAL comp-bp-era-partial 61747625
