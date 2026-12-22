@@ -1,0 +1,101 @@
+--- a/src/color_code_stim/decoders/concat_matching_decoder.py
++++ b/src/color_code_stim/decoders/concat_matching_decoder.py
+@@ -7,6 +7,10 @@
+ """
+ 
+ import itertools
++from collections import Counter
++from time import perf_counter_ns as _clock
++
++_timing = Counter()
+ from typing import Dict, List, Optional, Sequence, Tuple, Union
+ import numpy as np
+ import pymatching
+@@ -276,6 +280,7 @@
+                             custom_dem_data,
+                         )
+ 
++                    _map = _clock()
+                     # BP can reorder the stage 2 columns differently for each shot.
+                     if "_stage2_maps" in kwargs:
+                         error_preds_new = error_preds_new @ kwargs["_stage2_maps"][c]
+@@ -284,9 +289,13 @@
+                             c
+                         ].map_errors_to_org_dem(error_preds_new, stage=2)
+ 
++                    _timing["map"] += _clock() - _map
++                    _save = _clock()
+                     error_preds[i, i_c, :, :] = error_preds_new
+                     weights[i, i_c, :] = weights_new
++                    _timing["save"] += _clock() - _save
+ 
++            _select = _clock()
+             # Find best predictions across logical classes and colors
+             best_logical_classes, best_color_inds, weights_final, logical_gaps = (
+                 _get_final_predictions(weights)
+@@ -296,6 +305,8 @@
+                 best_logical_classes, best_color_inds, np.arange(num_left_samples), :
+             ]
+ 
++            _timing["select"] += _clock() - _select
++            _observable = _clock()
+             # Calculate observable predictions
+             if self.comparative_decoding:
+                 if logical_value is None:
+@@ -313,6 +324,7 @@
+                         (error_preds_final[mask, :].astype("uint8") @ obs_matrix.T) % 2
+                     ).astype(bool)
+ 
++            _timing["observable"] += _clock() - _observable
+             # Adjust color indices for non-standard color selections
+             if colors == ["r", "g", "b"]:
+                 best_colors = best_color_inds
+@@ -472,6 +484,7 @@
+         np.ndarray
+             Stage 1 error predictions
+         """
++        _first = _clock()
+         det_outcomes_dem1 = detector_outcomes.copy()
+ 
+         # Use custom DEM data if provided, otherwise use DEM manager data
+@@ -490,10 +503,15 @@
+ 
+         # MWPM decoding
+         weights = np.log((1 - p) / p)
++        _build1 = _clock()
+         matching = pymatching.Matching.from_check_matrix(H, weights=weights)
++        _timing["build1"] += _clock() - _build1
++        _match1 = _clock()
+         preds_dem1 = matching.decode_batch(det_outcomes_dem1)
+ 
++        _timing["match1"] += _clock() - _match1
+         del det_outcomes_dem1, matching
++        _timing["first"] += _clock() - _first
+         return preds_dem1
+ 
+     def _decode_stage2(
+@@ -523,6 +541,7 @@
+         tuple
+             (error_predictions, weights) from stage 2 decoding
+         """
++        _second = _clock()
+         det_outcome_dem2 = detector_outcomes.copy()
+ 
+         # Mask out detectors not belonging to this color
+@@ -544,11 +563,16 @@
+                 self.dem_manager.dems_decomposed[color].probs[1],
+             )
+         weights = np.log((1 - p) / p)
++        _build2 = _clock()
+         matching = pymatching.Matching.from_check_matrix(H, weights=weights)
++        _timing["build2"] += _clock() - _build2
++        _match2 = _clock()
+         preds, weights_new = matching.decode_batch(
+             det_outcome_dem2, return_weights=True
+         )
+ 
++        _timing["match2"] += _clock() - _match2
++        _timing["second"] += _clock() - _second
+         return preds, weights_new
+ 
+     def _find_error_set_intersection(

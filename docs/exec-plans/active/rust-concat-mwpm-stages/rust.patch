@@ -1,0 +1,124 @@
+--- a/native/decoder.rs
++++ b/native/decoder.rs
+@@ -55,6 +55,7 @@
+ }
+ 
+ struct Scratch {
++    timings: [u64; 9],
+     stage1: Vec<Vec<u8>>,
+     stage2: Vec<Vec<u8>>,
+     events: Vec<u64>,
+@@ -112,6 +113,7 @@
+             }
+         }
+         Scratch {
++            timings: [0; 9],
+             stage1,
+             stage2: self
+                 .projections
+@@ -172,7 +174,10 @@
+                         .map(|(i, _)| i as u64),
+                 );
+                 let edges = &mut work.stage1[k * opts.colors.len() + j];
++                let t1 = std::time::Instant::now();
+                 g.first.decode(&work.events, edges)?;
++                work.timings[7] += 1;
++                work.timings[1] += t1.elapsed().as_nanos() as u64;
+             }
+         }
+         Ok(())
+@@ -265,7 +270,11 @@
+                 } else {
+                     &mut []
+                 };
++                let t3 = std::time::Instant::now();
+                 let weight = g.second.as_mut().unwrap().decode(&work.events, edges)?;
++                work.timings[8] += 1;
++                work.timings[3] += t3.elapsed().as_nanos() as u64;
++                let t4 = std::time::Instant::now();
+                 class_min = class_min.min(weight);
+                 // Strict comparison preserves class-major, caller-color tie order.
+                 if weight < best.weight {
+@@ -284,6 +293,7 @@
+                         }
+                     }
+                 }
++                work.timings[4] += t4.elapsed().as_nanos() as u64;
+             }
+             if best.class != k {
+                 next = next.min(class_min);
+@@ -313,12 +323,14 @@
+         {
+             return Err("Invalid detector batch, color selection or logical classes".into());
+         }
++        let setup = std::time::Instant::now();
+         let track = !self.comparative || opts.detailed || opts.validate;
+         if bp.is_none() || opts.partial {
+             for &c in &opts.colors {
+                 self.projections[c].prepare(track)?;
+             }
+         }
++        let setup_ns = setup.elapsed().as_nanos() as u64;
+         let m = self.odds.len();
+         let shots = input.len() / self.detectors;
+         let mut out = Output {
+@@ -348,7 +360,9 @@
+                     dynamic.push(self.projections[c].reweight(&posterior, track, !opts.partial)?);
+                 }
+             }
++            let t0 = std::time::Instant::now();
+             self.first(opts, det, &mut work, &mut dynamic)?;
++            work.timings[0] += t0.elapsed().as_nanos() as u64;
+             let success =
+                 opts.erasure && self.erasure(opts, det, &mut work, bp.is_some() || shots == 1);
+             if opts.erasure && opts.detailed {
+@@ -368,8 +382,11 @@
+                 self.first(opts, &residual, &mut work, &mut [])?;
+                 self.second(opts, &residual, &mut work, &mut [])?;
+             } else if !success {
++                let t2 = std::time::Instant::now();
+                 self.second(opts, det, &mut work, &mut dynamic)?;
++                work.timings[2] += t2.elapsed().as_nanos() as u64;
+             }
++            let t5 = std::time::Instant::now();
+             let winner = if success { &work.pre } else { &work.winner };
+             if self.comparative {
+                 work.logical.copy_from_slice(&opts.classes[winner.class]);
+@@ -385,6 +402,7 @@
+                 }
+             }
+             out.predictions.extend_from_slice(&work.logical);
++            work.timings[5] += t5.elapsed().as_nanos() as u64;
+             if opts.detailed {
+                 out.colors
+                     .push(if success { -1 } else { winner.color as i64 });
+@@ -412,6 +430,8 @@
+                 out.valid.push(u8::from(valid));
+             }
+         }
++        work.timings[6] = setup_ns;
++        crate::TIMES.with(|t| t.set(work.timings));
+         Ok(out)
+     }
+ }
+--- a/native/lib.rs
++++ b/native/lib.rs
+@@ -160,8 +160,18 @@
+     }
+ }
+ 
++thread_local! {
++    static TIMES: std::cell::Cell<[u64;9]> = const {std::cell::Cell::new([0;9])};
++}
++
++#[pyfunction]
++fn take_timings() -> Vec<u64> {
++    TIMES.with(|t| t.replace([0; 9])).to_vec()
++}
++
+ #[pymodule]
+ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
++    module.add_function(wrap_pyfunction!(take_timings, module)?)?;
+     module.add_class::<BatchDecoder>()?;
+     module.add_function(wrap_pyfunction!(bp_batch, module)?)?;
+     Ok(())
